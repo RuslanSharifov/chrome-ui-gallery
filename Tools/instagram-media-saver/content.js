@@ -197,7 +197,22 @@ function listing(body){
     const img=entry.poster?el('img','thumb'):el('div','thumb');
     if(entry.poster){img.src=entry.poster;img.referrerPolicy='no-referrer'}
     const info=el('div','entry-text');
-    info.append(el('strong','',entry.label),el('small','',entry.note?`${entry.status} · ${entry.note}`:entry.status));
+    const downloadErrors={
+      NETWORK_FAILED:'Network connection failed.',
+      NETWORK_TIMEOUT:'Download timed out.',
+      SERVER_BAD_CONTENT:'Instagram returned an invalid media response.',
+      SERVER_UNAUTHORIZED:'Instagram/CDN refused access.',
+      SERVER_FORBIDDEN:'Instagram/CDN refused access (403).',
+      SERVER_FAILED:'Instagram/CDN server error.',
+      USER_CANCELED:'Download was canceled.',
+      FILE_NO_SPACE:'Not enough disk space.',
+      FILE_ACCESS_DENIED:'Cannot write to the Downloads folder.'
+    };
+    const rawDetail=entry.error||entry.note||'';
+    const detail=downloadErrors[rawDetail]||rawDetail.replace(/_/g,' ').toLowerCase();
+    const statusLine=el('small',entry.status==='error'?'entry-status error':'entry-status',detail?`${entry.status} · ${detail}`:entry.status);
+    if(rawDetail)statusLine.title=rawDetail;
+    info.append(el('strong','',entry.label),statusLine);
     line.append(img,info);
     if(entry.kind==='video'&&entry.status==='complete'){
       const play=btn('▶',()=>{s.selected=videos().findIndex(v=>v.id===entry.id);s.page='player';render()});

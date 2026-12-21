@@ -81,3 +81,7 @@
 
 /* the popup's aurora must stay under the rim and the text */
 .igms-context>*{position:relative;z-index:1}
+
+/* Show the real reason when a media download fails. */
+#igms-root .entry-text .entry-status{display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.35;margin-top:2px}
+#igms-root .entry-text .entry-status.error{color:#ffb4c0;opacity:1}
