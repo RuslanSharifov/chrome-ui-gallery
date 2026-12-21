@@ -60,7 +60,7 @@ function parseInit(u,url,path){
   }).filter(Boolean);
   const mvex=kid(u,moov,'mvex');
   const trex=mvex?kids(u,mvex).filter(b=>b.type==='trex').map(t=>({
-    trackId:u32(u,t.body+4),defFlags:u32(u,t.body+20),bytes:u.slice(t.start,t.end)
+    trackId:u32(u,t.body+4),defDuration:u32(u,t.body+12),defFlags:u32(u,t.body+20),bytes:u.slice(t.start,t.end)
   })):[];
   const mvhd=kid(u,moov,'mvhd');
   return {
@@ -90,21 +90,38 @@ function parsePieces(u,url,path){
     let p=tfhd.body+8;
     if(tf&1)p+=8;
     if(tf&2)p+=4;
+    const defaultDuration=(tf&8)?u32(P,p):null;
     if(tf&8)p+=4;
     if(tf&0x10)p+=4;
     const defFlags=(tf&0x20)?u32(P,p):null;
     const base=tfdt?(P[tfdt.body]===1?Number(dv(P).getBigUint64(tfdt.body+4)):u32(P,tfdt.body+4)):0;
-    let first=null;
+    let first=null,durationUnits=null,sampleCount=0;
     if(trun){
       const tr=flags24(P,trun),count=u32(P,trun.body+4);
+      sampleCount=count;
       let q=trun.body+8;
       if(tr&1)q+=4;
-      if(tr&4){first=u32(P,q)}
-      else if((tr&0x400)&&count){first=u32(P,q+((tr&0x100)?4:0)+((tr&0x200)?4:0))}
+      if(tr&4){first=u32(P,q);q+=4}
+      let total=0,known=true;
+      for(let j=0;j<count;j++){
+        let sampleDuration;
+        if(tr&0x100){sampleDuration=u32(P,q);q+=4}
+        else sampleDuration=defaultDuration;
+        if(sampleDuration===null||sampleDuration===undefined)known=false;
+        else if(known)total+=sampleDuration;
+        if(tr&0x200)q+=4;
+        if(tr&0x400){
+          const sampleFlags=u32(P,q);
+          if(j===0&&first===null)first=sampleFlags;
+          q+=4;
+        }
+        if(tr&0x800)q+=4;
+      }
+      if(known&&total>0)durationUnits=total;
     }
     if(first===null)first=defFlags;
     out.push({
-      url,path,trackId,bytes:P,base,
+      url,path,trackId,bytes:P,base,durationUnits,sampleCount,
       sync:first===null?null:((first&0x10000)===0),
       usable:!(tf&1)
     });
@@ -174,7 +191,18 @@ function assemble(primary,fetched,urls,opts={}){
   const stats=(path,trackId)=>{
     const ps=dedupe(pieces.filter(p=>p.path===path&&p.trackId===trackId&&p.usable));
     const ts=tsOf(path,trackId);
-    const last=ps.reduce((m,p)=>Math.max(m,p.base/ts),0);
+    const init=inits.find(i=>i.path===path);
+    const trexDuration=init?.trex.find(t=>t.trackId===trackId)?.defDuration||0;
+    const ordered=ps.slice().sort((a,b)=>a.base-b.base);
+    const last=ordered.reduce((max,p,index)=>{
+      const declared=p.durationUnits||((trexDuration&&p.sampleCount)?trexDuration*p.sampleCount:0);
+      let end=p.base+declared;
+      // Some streams omit per-sample durations. In that case use the next
+      // fragment's decode time, or the previous fragment interval for the tail.
+      if(!declared&&index<ordered.length-1)end=ordered[index+1].base;
+      else if(!declared&&index>0)end=p.base+(p.base-ordered[index-1].base);
+      return Math.max(max,end/ts);
+    },0);
     return {ps,ts,last};
   };
 

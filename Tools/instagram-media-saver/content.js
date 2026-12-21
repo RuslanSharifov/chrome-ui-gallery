@@ -353,11 +353,25 @@ async function waitReady(v,timeoutMs=15000){
 }
 
 async function downloadVideo(hit,label){
-  const src=stitchSources(hit);
-  if(!src){alert('Media stream not ready yet. Let the video play for a moment, then right-click again.');return}
+  // Keep the original v1 path for ordinary progressive MP4 URLs. Only MSE/blob
+  // streams need fragment capture and MP4 assembly.
+  const direct=hit.currentSrc||hit.src||hit.querySelector?.('source')?.src||'';
+  if(direct&&!direct.startsWith('blob:')&&hostOk(direct)&&VIDEO_PATH.test(pathOf(direct))){
+    return download({url:direct,kind:'video',poster:hit.poster||''},label);
+  }
+
   s.manual=false;s.size='medium';s.page='list';s.pending='Yoxlanılır…';
   render();
-  await waitReady(hit);
+  // Let Instagram finish loading the stream before taking the resource snapshot.
+  // The old order captured URLs first, so fragments loaded during this wait were lost.
+  await waitReady(hit,20000);
+  const src=stitchSources(hit);
+  if(!src){
+    s.pending=null;
+    await refresh();
+    alert('Media stream is not ready. Play the video to the end, then try again.');
+    return;
+  }
   s.pending=label;
   try{
     const duration=Number.isFinite(hit.duration)?hit.duration:0;
